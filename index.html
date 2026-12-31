@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>焼肉 味蔵 | モバイルオーダー & 厨房管理</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    /* ベース設定：暗い店内でも見やすく、解像度に縛られない100dvh設計 */
+    :root {
+      --bg-outer: #0c0a09;
+      --bg-app: #171412;
+      --bg-card: #241f1c;
+      --accent-red: #c93b2b;
+      --accent-red-hover: #e04635;
+      --accent-gold: #d4a359;
+      --text-main: #f5f2ed;
+      --text-muted: #a89f96;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: var(--bg-outer);
+      color: var(--text-main);
+      font-family: 'Noto Sans JP', sans-serif;
+      overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 客席用シェル：最大480px中央寄せ・100dvh */
+    .customer-shell {
+      width: 100%;
+      max-width: 480px;
+      height: 100dvh;
+      margin: 0 auto;
+      background-color: var(--bg-app);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.85);
+    }
+
+    /* 厨房・スタッフ用シェル：PC/タブレット向けワイドレイアウト */
+    .staff-shell {
+      width: 100%;
+      min-height: 100dvh;
+      background-color: #12100e;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* スクロールバー調整 */
+    .scroll-area::-webkit-scrollbar { width: 5px; height: 5px; }
+    .scroll-area::-webkit-scrollbar-track { background: transparent; }
+    .scroll-area::-webkit-scrollbar-thumb { background: #3d3530; border-radius: 4px; }
+
+    /* テンキーの押し心地 */
+    .numpad-btn {
+      background-color: #292320;
+      color: var(--text-main);
+      border: 1px solid #3d342f;
+      border-radius: 0.75rem;
+      font-size: 1.35rem;
+      font-weight: 700;
+      transition: background-color 0.1s, transform 0.05s;
+      user-select: none;
+      touch-action: manipulation;
+    }
+    .numpad-btn:active {
+      background-color: #443a34;
+      transform: scale(0.96);
+    }
+
+    /* iOS Safari自動ズーム防止 */
+    input, button, select { font-size: 16px; }
+
+    /* 横画面警告（客席モードかつ狭い画面のみ） */
+    .landscape-warning { display: none; }
+    @media (orientation: landscape) and (max-height: 500px) {
+      .customer-shell .landscape-warning { display: flex; }
+    }
+
+    /* アニメーション */
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes pulseBorder {
+      0%, 100% { border-color: rgba(212, 163, 89, 0.9); box-shadow: 0 0 0 0 rgba(212, 163, 89, 0.35); }
+      50% { border-color: rgba(201, 59, 43, 0.95); box-shadow: 0 0 18px 2px rgba(201, 59, 43, 0.4); }
+    }
+    .animate-fade-in { animation: fadeIn 0.2s ease-out forwards; }
+    .animate-new-order { animation: pulseBorder 1.4s ease-in-out 3; }
+  </style>
+</head>
+<body>
+
+  <!-- =========================================================
+       1. 客席用オーダー画面（デフォルト / ?table=T-01〜T-12）
+       ========================================================= -->
+  <div id="customerView" class="customer-shell">
+    <!-- 横画面推奨バナー -->
+    <div class="landscape-warning fixed inset-x-0 top-0 z-50 bg-amber-500 text-stone-950 text-xs font-bold py-1.5 px-3 items-center justify-center gap-2 shadow-lg">
+      <span>📱 縦画面でのご利用を推奨します</span>
+    </div>
+
+    <!-- 上部固定ヘッダー -->
+    <header class="shrink-0 bg-[#1f1a17] border-b border-stone-800 px-3 pt-2.5 pb-2 z-20">
+      <div class="flex items-center justify-between gap-2 mb-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-[#c93b2b] to-[#8a1f14] flex items-center justify-center text-white font-black text-sm shadow shrink-0">
+            味
+          </div>
+          <div class="min-w-0">
+            <h1 class="text-base font-black tracking-wide leading-tight truncate text-[#f5f2ed]">焼肉 味蔵</h1>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <!-- テスト用卓番切替セレクト（T-01〜T-12） -->
+              <select id="tableSelect" aria-label="卓番選択" class="bg-stone-800 text-[#d4a359] border border-stone-600 rounded-md px-1.5 py-0 text-[12px] font-black focus:outline-none">
+                <option value="T-01">T-01</option>
+                <option value="T-02">T-02</option>
+                <option value="T-03">T-03</option>
+                <option value="T-04">T-04</option>
+                <option value="T-05" selected>T-05</option>
+                <option value="T-06">T-06</option>
+                <option value="T-07">T-07</option>
+                <option value="T-08">T-08</option>
+                <option value="T-09">T-09</option>
+                <option value="T-10">T-10</option>
+                <option value="T-11">T-11</option>
+                <option value="T-12">T-12</option>
+              </select>
+              <span id="syncStatus" class="text-[10px] px-1.5 py-0.5 rounded-full font-bold bg-stone-800 text-stone-300 border border-stone-700 whitespace-nowrap">読込中</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右上：更新 & スタッフ画面へ切替 -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="reloadBtn" class="p-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 active:scale-95 text-stone-200 border border-stone-700 transition" title="メニュー再読込">
+            <svg id="reloadIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+          </button>
+          <button id="toStaffBtn" class="px-2.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 active:scale-95 text-[11px] font-bold text-[#d4a359] border border-[#d4a359]/40 transition whitespace-nowrap">
+            スタッフ画面へ
+          </button>
+        </div>
+      </div>
+
+      <!-- タブ切替 -->
+      <nav class="grid grid-cols-3 gap-1.5 bg-[#14110f] p-1 rounded-xl border border-stone-800/80">
+        <button data-tab="order" class="tab-btn py-1.5 rounded-lg text-sm font-bold transition bg-[#c93b2b] text-white shadow">
+          注文
+        </button>
+        <button data-tab="cart" class="tab-btn py-1.5 rounded-lg text-sm font-bold transition text-stone-400 hover:text-stone-200 relative flex items-center justify-center gap-1">
+          カート
+          <span id="cartBadge" class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-[#d4a359] text-stone-950 text-[11px] font-black leading-[18px]">0</span>
+        </button>
+        <button data-tab="history" class="tab-btn py-1.5 rounded-lg text-sm font-bold transition text-stone-400 hover:text-stone-200">
+          履歴・合計
+        </button>
+      </nav>
+    </header>
+
+    <!-- 中央可変エリア -->
+    <main class="flex-1 min-h-0 overflow-y-auto scroll-area px-3 py-2.5 relative">
+      <!-- 注文タブ -->
+      <section id="tab-order" class="flex flex-col gap-2.5 h-full">
+        <div class="flex items-stretch gap-2 shrink-0">
+          <div class="flex-1 bg-[#241f1c] border-2 border-stone-700 rounded-xl px-3 py-2 flex items-center justify-between">
+            <span class="text-xs font-bold text-stone-400">番号</span>
+            <span id="codeDisplay" class="text-2xl sm:text-3xl font-black tracking-widest text-[#d4a359] min-h-[2rem]">---</span>
+          </div>
+          <button id="openMenuModalBtn" class="shrink-0 px-3 rounded-xl bg-stone-800 hover:bg-stone-700 active:scale-95 border border-stone-600 text-xs font-bold text-stone-100 flex flex-col items-center justify-center gap-0.5 leading-tight transition">
+            <svg class="w-4 h-4 text-[#d4a359]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10" />
+            </svg>
+            <span>メニュー<br>一覧</span>
+          </button>
+        </div>
+
+        <div id="previewCard" class="flex-1 min-h-[140px] bg-[#241f1c] border border-stone-700/80 rounded-2xl p-3.5 flex flex-col justify-between transition"></div>
+      </section>
+
+      <!-- カートタブ -->
+      <section id="tab-cart" class="hidden flex-col gap-3 pb-4 animate-fade-in">
+        <div id="cartList" class="flex flex-col gap-2.5"></div>
+        <div id="cartEmpty" class="py-12 text-center text-stone-400">
+          <p class="text-sm font-bold text-stone-300 mb-1">カートは空です</p>
+          <p class="text-xs">「注文」タブからメニュー番号を入力して追加してください。</p>
+          <button id="backToOrderBtn" class="mt-4 px-5 py-2.5 rounded-xl bg-stone-800 border border-stone-700 text-sm font-bold text-[#d4a359]">
+            注文画面に戻る
+          </button>
+        </div>
+      </section>
+
+      <!-- 履歴・合計タブ（active / served のみ集計） -->
+      <section id="tab-history" class="hidden flex-col gap-3 pb-4 animate-fade-in">
+        <div class="bg-[#241f1c] border border-[#d4a359]/40 rounded-2xl p-3.5 flex items-center justify-between">
+          <div>
+            <p class="text-xs text-stone-400 font-bold"><span id="historyTableLabel">T-05</span> 現在の合計（税込）</p>
+            <p id="historyTotalInc" class="text-2xl font-black text-[#d4a359]">¥0</p>
+          </div>
+          <div class="text-right">
+            <p class="text-[11px] text-stone-400">税抜合計</p>
+            <p id="historyTotalExc" class="text-sm font-bold text-stone-200">¥0</p>
+          </div>
+        </div>
+        <div id="historyList" class="flex flex-col gap-2"></div>
+        <div id="historyEmpty" class="py-10 text-center text-stone-400">
+          <p class="text-sm font-bold text-stone-300 mb-1">まだ注文履歴がありません</p>
+          <p class="text-xs">送信された注文がリアルタイムでここに表示されます。</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- 下部固定フッター（注文タブ） -->
+    <footer id="orderFooter" class="shrink-0 bg-[#1a1613] border-t border-stone-800 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] z-20">
+      <button id="goToCartBanner" class="hidden w-full mb-2 py-2 px-3 rounded-xl bg-[#d4a359]/15 border border-[#d4a359]/50 text-[#f5d08a] text-xs font-bold flex items-center justify-between active:scale-[0.99] transition">
+        <span>カートに <span id="bannerCartCount">0</span> 点入っています</span>
+        <span class="underline">注文確認へ →</span>
+      </button>
+
+      <div class="grid grid-cols-3 gap-1.5 mb-2">
+        <button class="numpad-btn h-11 sm:h-12" data-digit="1">1</button>
+        <button class="numpad-btn h-11 sm:h-12" data-digit="2">2</button>
+        <button class="numpad-btn h-11 sm:h-12" data-digit="3">3</button>
+        <button class="numpad-btn h-11 sm:h-12" data-digit="4">4</button>
+        <button class="numpad-btn h-11 sm:h-12" data-digit="5">5</button>
+        <button class="numpad-btn h-11 sm:h-12" data-digit="6">6</button>
+        <button class="numpad-btn h-11 sm:h-12" data-digit="7">7</button>
+        <button class="numpad-btn h-11 sm:h-12" data-digit="8">8</button>
+        <button class="numpad-btn h-11 sm:h-12" data-digit="9">9</button>
+        <button class="numpad-btn h-11 sm:h-12 text-sm text-stone-300 bg-[#221d1a]" id="clearCodeBtn">クリア</button>
+        <button class="numpad-btn h-11 sm:h-12" data-digit="0">0</button>
+        <button class="numpad-btn h-11 sm:h-12 text-sm text-stone-300 bg-[#221d1a] flex items-center justify-center" id="backspaceBtn" aria-label="1文字削除">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414 6.414a2 2 0 001.414.586H19a2 2 0 002-2V7a2 2 0 00-2-2h-8.172a2 2 0 00-1.414.586L3 12z" />
+          </svg>
+        </button>
+      </div>
+
+      <button id="addToCartBtn" disabled class="w-full py-3 rounded-xl font-black text-base transition flex items-center justify-center gap-2 bg-stone-800 text-stone-500 border border-stone-700 cursor-not-allowed">
+        カートに追加
+      </button>
+    </footer>
+
+    <!-- 下部固定フッター（カートタブ） -->
+    <footer id="cartFooter" class="hidden shrink-0 bg-[#1a1613] border-t border-stone-800 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] z-20">
+      <div class="flex items-end justify-between mb-2 px-1">
+        <span class="text-xs text-stone-400">合計（税抜 <span id="cartTotalExc">¥0</span>）</span>
+        <div class="text-right">
+          <span class="text-xs text-stone-400 mr-1">税込</span>
+          <span id="cartTotalInc" class="text-xl font-black text-[#d4a359]">¥0</span>
+        </div>
+      </div>
+      <button id="openConfirmBtn" class="w-full py-3 rounded-xl font-black text-base bg-[#c93b2b] hover:bg-[#e04635] active:scale-[0.98] text-white shadow-lg transition">
+        注文確認へ進む
+      </button>
+    </footer>
+  </div>
+
+  <!-- =========================================================
+       2. 厨房・ホール管理画面（?mode=staff / スタッフ画面）
+       ========================================================= -->
+  <div id="staffView" class="staff-shell hidden">
+    <!-- スタッフヘッダー -->
+    <header class="sticky top-0 z-30 bg-[#1c1714] border-b border-stone-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#c93b2b] to-[#8a1f14] flex items-center justify-center text-white font-black shadow">
+          味
+        </div>
+        <div>
+          <h1 class="text-lg font-black text-[#f5f2ed] leading-tight">焼肉 味蔵｜厨房・ホール管理</h1>
+          <div class="flex items-center gap-2 text-xs">
+            <span id="dbStatusBadge" class="px-2 py-0.5 rounded-full font-bold bg-stone-800 text-stone-300 border border-stone-700">接続待機中...</span>
+            <span id="staffActiveSummary" class="text-stone-400 font-bold">利用中: 0卓 / 未提供: 0件</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <!-- 通知音 ON/OFF ボタン -->
+        <button id="soundToggleBtn" class="px-3 py-2 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 bg-stone-800 text-stone-300 border-stone-700">
+          <span id="soundIcon">🔕</span>
+          <span id="soundLabel">通知音: OFF</span>
+        </button>
+        <button id="toCustomerBtn" class="px-3 py-2 rounded-xl bg-[#292320] hover:bg-stone-700 border border-stone-600 text-xs font-bold text-[#d4a359] transition">
+          客席画面へ
+        </button>
+      </div>
+    </header>
+
+    <!-- メイン2カラム（モバイル・タブレットは縦積み、PCは横並び） -->
+    <main class="flex-1 p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 max-w-[1600px] w-full mx-auto">
+      <!-- 左：新着・未提供の注文一覧 -->
+      <section class="lg:col-span-5 xl:col-span-4 flex flex-col bg-[#1a1613] border border-stone-800 rounded-2xl overflow-hidden max-h-[82dvh]">
+        <div class="px-4 py-3 bg-[#241f1c] border-b border-stone-800 flex items-center justify-between shrink-0">
+          <h2 class="text-sm font-black text-[#f5f2ed] flex items-center gap-2">
+            <span>🔥 新着・未提供オーダー</span>
+            <span id="unservedBadge" class="px-2 py-0.5 rounded-full text-xs font-black bg-[#c93b2b] text-white">0</span>
+          </h2>
+          <span class="text-[11px] text-stone-400">古い順に表示</span>
+        </div>
+        <div id="unservedOrderList" class="flex-1 overflow-y-auto scroll-area p-3 flex flex-col gap-2.5">
+          <div class="py-12 text-center text-stone-500 text-sm font-bold">
+            現在、未提供の注文はありません
+          </div>
+        </div>
+      </section>
+
+      <!-- 右：T-01〜T-12 テーブルカード一覧 -->
+      <section class="lg:col-span-7 xl:col-span-8 flex flex-col gap-3">
+        <div class="flex items-center justify-between px-1">
+          <h2 class="text-sm font-black text-[#f5f2ed]">🪑 座席ステータス（T-01 〜 T-12）</h2>
+          <span class="text-xs text-stone-400">「会計完了・リセット」で履歴を0円に戻します</span>
+        </div>
+        <div id="tablesGrid" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- =========================================================
+       共通モーダル・トースト
+       ========================================================= -->
+  <!-- メニュー一覧モーダル -->
+  <div id="menuModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="w-full max-w-[480px] h-[85dvh] bg-[#1c1815] rounded-t-2xl sm:rounded-2xl border border-stone-700 flex flex-col overflow-hidden shadow-2xl animate-fade-in">
+      <div class="px-4 py-3 border-b border-stone-800 flex items-center justify-between shrink-0">
+        <h2 class="text-base font-black text-[#f5f2ed]">メニュー番号一覧</h2>
+        <button id="closeMenuModalBtn" class="py-1.5 px-3 rounded-lg bg-stone-800 text-stone-300 text-xs font-bold">閉じる</button>
+      </div>
+      <div id="categoryFilterBar" class="px-3 py-2 border-b border-stone-800 flex gap-1.5 overflow-x-auto shrink-0 scroll-area"></div>
+      <div id="menuModalList" class="flex-1 overflow-y-auto scroll-area p-3 flex flex-col gap-2"></div>
+    </div>
+  </div>
+
+  <!-- 客席：注文確定モーダル -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-[380px] bg-[#241f1c] rounded-2xl border border-stone-600 p-5 shadow-2xl animate-fade-in">
+      <h2 class="text-lg font-black text-center mb-1 text-[#f5f2ed]">注文を送信しますか？</h2>
+      <p class="text-xs text-stone-400 text-center mb-4">確定後、厨房の画面へリアルタイム送信されます。</p>
+      <div class="bg-[#171412] rounded-xl p-3.5 mb-4 border border-stone-800 flex flex-col gap-1.5">
+        <div class="flex justify-between text-sm">
+          <span class="text-stone-400">卓番</span>
+          <span id="confirmTable" class="font-bold text-[#d4a359]">T-05</span>
+        </div>
+        <div class="flex justify-between text-sm">
+          <span class="text-stone-400">合計点数</span>
+          <span id="confirmCount" class="font-bold text-stone-100">0点</span>
+        </div>
+        <div class="flex justify-between items-baseline pt-2 mt-1 border-t border-stone-800">
+          <span class="text-sm font-bold text-stone-300">今回小計（税込）</span>
+          <span id="confirmTotal" class="text-xl font-black text-[#d4a359]">¥0</span>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="cancelConfirmBtn" class="py-3 rounded-xl bg-stone-800 text-stone-300 font-bold text-sm border border-stone-700 active:scale-95 transition">戻る</button>
+        <button id="submitOrderBtn" class="py-3 rounded-xl bg-[#c93b2b] hover:bg-[#e04635] text-white font-black text-sm shadow active:scale-95 transition">確定して送信</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- スタッフ：会計完了・リセット確認モーダル -->
+  <div id="resetModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-[380px] bg-[#241f1c] rounded-2xl border border-stone-600 p-5 shadow-2xl animate-fade-in">
+      <h2 class="text-lg font-black text-center mb-1 text-[#f5f2ed]">会計完了・リセット確認</h2>
+      <p class="text-xs text-stone-400 text-center mb-4">対象卓の未会計オーダーをすべて「会計済み」にし、金額を0円に戻します。</p>
+      <div class="bg-[#171412] rounded-xl p-3.5 mb-4 border border-stone-800 flex flex-col gap-1.5">
+        <div class="flex justify-between text-sm">
+          <span class="text-stone-400">対象卓</span>
+          <span id="resetModalTable" class="font-black text-[#d4a359]">T-01</span>
+        </div>
+        <div class="flex justify-between items-baseline pt-2 mt-1 border-t border-stone-800">
+          <span class="text-sm font-bold text-stone-300">お会計金額（税込）</span>
+          <span id="resetModalTotal" class="text-2xl font-black text-emerald-400">¥0</span>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="cancelResetBtn" class="py-3 rounded-xl bg-stone-800 text-stone-300 font-bold text-sm border border-stone-700 active:scale-95 transition">キャンセル</button>
+        <button id="confirmResetBtn" class="py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shadow active:scale-95 transition">会計完了にする</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知 -->
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-stone-900/95 border border-[#d4a359]/70 text-[#f5f2ed] text-sm font-bold px-5 py-2.5 rounded-full shadow-2xl whitespace-nowrap animate-fade-in"></div>
+
+  <!-- =========================================================
+       JavaScript（ES Module：Firebase Firestore リアルタイム同期）
+       ========================================================= -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore, collection, doc, addDoc, updateDoc, onSnapshot, serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================
+    // 設定・定数
+    // =========================================================
+    const SHEET_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRHKQRXSYROxmXjb_yXEcaDDBRt4x5U5QpXi4pNnDK9hpmZnV1gYNw78Ns1NWn5KtK5sksc_vDFswP-/pub?output=csv';
+    const TABLE_IDS = ['T-01','T-02','T-03','T-04','T-05','T-06','T-07','T-08','T-09','T-10','T-11','T-12'];
+
+    // フォールバック用メニュー（通信エラー・CORSエラー時）
+    const FALLBACK_MENUS = [
+      { code: '101', category: '和牛', name: '特選和牛ロース', priceExc: 1500, priceInc: 1650, options: [], soldOut: false, note: '' },
+      { code: '102', category: '和牛', name: '特選和牛塩ロース', priceExc: 1600, priceInc: 1760, options: [], soldOut: false, note: '' },
+      { code: '111', category: '牛', name: 'ネギ塩タン', priceExc: 1150, priceInc: 1265, options: [], soldOut: false, note: '' },
+      { code: '112', category: '牛', name: '塩タン', priceExc: 1050, priceInc: 1155, options: [], soldOut: false, note: '' },
+      { code: '113', category: '牛', name: '上カルビ', priceExc: 900, priceInc: 990, options: [], soldOut: false, note: '' },
+      { code: '115', category: '牛', name: 'ハラミ', priceExc: 850, priceInc: 935, options: [], soldOut: false, note: '' },
+      { code: '117', category: '牛', name: 'カルビ', priceExc: 850, priceInc: 935, options: [], soldOut: false, note: '' },
+      { code: '119', category: '牛', name: 'タン先', priceExc: 370, priceInc: 407, options: ['塩', 'タレ'], soldOut: false, note: '' },
+      { code: '131', category: 'ホルモン', name: '和牛ぷりぷりホルモン', priceExc: 550, priceInc: 605, options: [], soldOut: false, note: '' },
+      { code: '151', category: '豚', name: '豚トロ', priceExc: 480, priceInc: 528, options: ['塩', 'タレ'], soldOut: false, note: '' },
+      { code: '161', category: '鶏', name: 'せせり', priceExc: 420, priceInc: 462, options: ['塩', 'タレ'], soldOut: false, note: '' },
+      { code: '201', category: 'セット', name: '味蔵Aセット', priceExc: 2800, priceInc: 3080, options: [], soldOut: false, note: '' },
+      { code: '221', category: 'その他', name: '網交換', priceExc: 200, priceInc: 220, options: [], soldOut: false, note: '' },
+      { code: '301', category: 'ビール', name: 'キリン一番搾り（中ジョッキ）', priceExc: 600, priceInc: 660, options: [], soldOut: false, note: '' },
+      { code: '411', category: '焼酎', name: '黒霧島（芋）グラス', priceExc: 500, priceInc: 550, options: ['ロック', '水割り', 'お湯割り', 'ソーダ割り', 'レモン(+50円)', '梅(+50円)'], soldOut: false, note: '' },
+      { code: '431', category: 'ソフトドリンク', name: 'ウーロン茶', priceExc: 320, priceInc: 352, options: [], soldOut: false, note: '' }
+    ];
+
+    // =========================================================
+    // アプリ状態
+    // =========================================================
+    let menuData = [];
+    let currentCode = '';
+    let selectedOption = null;
+    let currentQty = 1;
+    let cart = [];
+    let allOrders = []; // Firestoreからリアルタイム受信した全注文
+    let selectedModalCategory = 'すべて';
+    let tableId = 'T-05';
+    let currentMode = 'customer'; // 'customer' | 'staff'
+    let soundEnabled = false;
+    let initialLoadDone = false;
+    let knownUnservedIds = new Set();
+    let pendingResetTable = null;
+    let toastTimer = null;
+
+    // Firebase 関連
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'ajikura-yakiniku-app';
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let ordersColRef = null;
+
+    // =========================================================
+    // 初期化
+    // =========================================================
+    function init() {
+      const params = new URLSearchParams(window.location.search);
+      const paramTable = params.get('table');
+      if (paramTable && TABLE_IDS.includes(paramTable)) {
+        tableId = paramTable;
+      }
+      document.getElementById('tableSelect').value = tableId;
+      document.getElementById('historyTableLabel').textContent = tableId;
+      document.getElementById('confirmTable').textContent = tableId;
+
+      if (params.get('mode') === 'staff') {
+        setMode('staff');
+      } else {
+        setMode('customer');
+      }
+
+      bindEvents();
+      fetchMenuFromSheet(false);
+      initFirebase();
+    }
+
+    // =========================================================
+    // Firebase 初期化 & リアルタイム購読
+    // =========================================================
+    async function initFirebase() {
+      const badge = document.getElementById('dbStatusBadge');
+      try {
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        if (!firebaseConfig) {
+          badge.textContent = 'ローカル待機';
+          return;
+        }
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        // 認証（カスタムトークン優先 → 匿名認証）
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+        currentUser = auth.currentUser;
+        if (!currentUser) return;
+
+        ordersColRef = collection(db, 'artifacts', appId, 'public', 'data', 'ajikura_orders');
+        badge.textContent = '● リアルタイム同期中';
+        badge.className = 'px-2 py-0.5 rounded-full font-bold bg-emerald-950 text-emerald-300 border border-emerald-700/70';
+
+        // 注文データをリアルタイム購読
+        onSnapshot(ordersColRef, (snapshot) => {
+          const list = [];
+          const currentUnserved = new Set();
+          let hasNewOrder = false;
+
+          snapshot.forEach(d => {
+            const data = d.data();
+            const orderObj = { id: d.id, ...data };
+            list.push(orderObj);
+            if (data.status === 'active') {
+              currentUnserved.add(d.id);
+              if (initialLoadDone && !knownUnservedIds.has(d.id)) {
+                hasNewOrder = true;
+              }
+            }
+          });
+
+          // 時刻順にソート（createdAtMs 使用）
+          list.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+          allOrders = list;
+          knownUnservedIds = currentUnserved;
+
+          if (hasNewOrder && currentMode === 'staff') {
+            showToast('🔔 新しい注文が届きました！');
+            if (soundEnabled) playNotificationSound();
+          }
+          initialLoadDone = true;
+
+          renderCustomerHistory();
+          renderStaffView(hasNewOrder);
+        }, (err) => {
+          console.error('Firestore購読エラー:', err);
+          badge.textContent = '同期エラー';
+          badge.className = 'px-2 py-0.5 rounded-full font-bold bg-red-950 text-red-300 border border-red-700';
+        });
+      } catch (err) {
+        console.error('Firebase初期化エラー:', err);
+        badge.textContent = '接続失敗';
+      }
+    }
+
+    // ブラウザ標準Web Audio APIでピコン！という通知音を鳴らす
+    function playNotificationSound() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, now);
+        osc.frequency.exponentialRampToValueAtTime(1174.66, now + 0.12);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.45);
+      } catch (e) {
+        console.warn('通知音再生エラー:', e);
+      }
+    }
+
+    // =========================================================
+    // イベント登録
+    // =========================================================
+    function bindEvents() {
+      // 卓番セレクト変更
+      document.getElementById('tableSelect').addEventListener('change', (e) => {
+        tableId = e.target.value;
+        document.getElementById('historyTableLabel').textContent = tableId;
+        document.getElementById('confirmTable').textContent = tableId;
+        renderCustomerHistory();
+        showToast(`卓番を ${tableId} に切り替えました`);
+      });
+
+      // モード切替
+      document.getElementById('toStaffBtn').addEventListener('click', () => setMode('staff'));
+      document.getElementById('toCustomerBtn').addEventListener('click', () => setMode('customer'));
+
+      // 通知音トグル
+      document.getElementById('soundToggleBtn').addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        const btn = document.getElementById('soundToggleBtn');
+        document.getElementById('soundIcon').textContent = soundEnabled ? '🔔' : '🔕';
+        document.getElementById('soundLabel').textContent = soundEnabled ? '通知音: ON' : '通知音: OFF';
+        btn.className = soundEnabled
+          ? 'px-3 py-2 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 bg-amber-500/20 text-amber-300 border-amber-500/60'
+          : 'px-3 py-2 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 bg-stone-800 text-stone-300 border-stone-700';
+        if (soundEnabled) playNotificationSound();
+      });
+
+      // メニュー再読込
+      document.getElementById('reloadBtn').addEventListener('click', () => fetchMenuFromSheet(true));
+
+      // タブ切替
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+      document.getElementById('backToOrderBtn').addEventListener('click', () => switchTab('order'));
+      document.getElementById('goToCartBanner').addEventListener('click', () => switchTab('cart'));
+
+      // テンキー
+      document.querySelectorAll('.numpad-btn[data-digit]').forEach(btn => {
+        btn.addEventListener('click', () => inputDigit(btn.dataset.digit));
+      });
+      document.getElementById('clearCodeBtn').addEventListener('click', clearCode);
+      document.getElementById('backspaceBtn').addEventListener('click', backspaceCode);
+      document.getElementById('addToCartBtn').addEventListener('click', addToCart);
+
+      // メニュー一覧モーダル
+      document.getElementById('openMenuModalBtn').addEventListener('click', openMenuModal);
+      document.getElementById('closeMenuModalBtn').addEventListener('click', closeMenuModal);
+
+      // 注文確定モーダル
+      document.getElementById('openConfirmBtn').addEventListener('click', openConfirmModal);
+      document.getElementById('cancelConfirmBtn').addEventListener('click', closeConfirmModal);
+      document.getElementById('submitOrderBtn').addEventListener('click', submitOrder);
+
+      // 会計リセットモーダル
+      document.getElementById('cancelResetBtn').addEventListener('click', closeResetModal);
+      document.getElementById('confirmResetBtn').addEventListener('click', executeTableReset);
+    }
+
+    function setMode(mode) {
+      currentMode = mode;
+      document.getElementById('customerView').classList.toggle('hidden', mode !== 'customer');
+      document.getElementById('staffView').classList.toggle('hidden', mode !== 'staff');
+      if (mode === 'staff') renderStaffView(false);
+    }
+
+    // =========================================================
+    // Googleスプレッドシート CSV取得
+    // =========================================================
+    async function fetchMenuFromSheet(isManual) {
+      const statusEl = document.getElementById('syncStatus');
+      const iconEl = document.getElementById('reloadIcon');
+      iconEl.classList.add('animate-spin');
+      statusEl.textContent = '読込中';
+
+      try {
+        const url = SHEET_CSV_URL + (SHEET_CSV_URL.includes('?') ? '&' : '?') + '_t=' + Date.now();
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const csvText = await res.text();
+        const parsed = parseMenuCSV(csvText);
+        if (parsed.length === 0) throw new Error('CSVデータが空です');
+
+        menuData = parsed;
+        statusEl.textContent = 'シート連動中';
+        statusEl.className = 'text-[10px] px-1.5 py-0.5 rounded-full font-bold bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 whitespace-nowrap';
+        if (isManual) showToast(`最新メニュー（${menuData.length}品）を更新しました`);
+      } catch (err) {
+        console.warn('CSV取得失敗。フォールバック使用:', err);
+        menuData = [...FALLBACK_MENUS];
+        statusEl.textContent = '内蔵メニュー';
+        statusEl.className = 'text-[10px] px-1.5 py-0.5 rounded-full font-bold bg-amber-950/80 text-amber-300 border border-amber-700/60 whitespace-nowrap';
+        if (isManual) showToast('通信できないため内蔵メニューを表示しています');
+      } finally {
+        iconEl.classList.remove('animate-spin');
+        renderPreview();
+      }
+    }
+
+    function parseCSVLines(text) {
+      const rows = [];
+      let row = [];
+      let field = '';
+      let inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        const next = text[i + 1];
+        if (inQuotes) {
+          if (c === '"' && next === '"') { field += '"'; i++; }
+          else if (c === '"') { inQuotes = false; }
+          else { field += c; }
+        } else {
+          if (c === '"') { inQuotes = true; }
+          else if (c === ',') { row.push(field.trim()); field = ''; }
+          else if (c === '\r' && next === '\n') { row.push(field.trim()); rows.push(row); row = []; field = ''; i++; }
+          else if (c === '\n' || c === '\r') { row.push(field.trim()); rows.push(row); row = []; field = ''; }
+          else { field += c; }
+        }
+      }
+      if (field.length > 0 || row.length > 0) { row.push(field.trim()); rows.push(row); }
+      return rows;
+    }
+
+    function parseMenuCSV(csvText) {
+      const rows = parseCSVLines(csvText);
+      const result = [];
+      for (let i = 1; i < rows.length; i++) {
+        const cols = rows[i];
+        if (!cols || cols.length < 4) continue;
+        const code = (cols[0] || '').trim();
+        const name = (cols[2] || '').trim();
+        if (!code || !name) continue;
+        const priceExc = parseInt(String(cols[3] || '0').replace(/[^\d]/g, ''), 10) || 0;
+        let priceInc = parseInt(String(cols[4] || '0').replace(/[^\d]/g, ''), 10) || 0;
+        if (!priceInc && priceExc) priceInc = Math.round(priceExc * 1.1);
+        const rawOpt = (cols[5] || '').trim();
+        const options = (!rawOpt || rawOpt === 'なし') ? [] : rawOpt.split('/').map(s => s.trim()).filter(Boolean);
+        const soldOutStr = (cols[6] || '').toUpperCase();
+        const soldOut = soldOutStr === 'TRUE' || soldOutStr === '1' || soldOutStr === '品切れ' || soldOutStr === '×';
+        result.push({
+          code, category: (cols[1] || 'その他').trim(), name,
+          priceExc, priceInc, options, soldOut, note: (cols[7] || '').trim()
+        });
+      }
+      return result;
+    }
+
+    function getOptionExtraPrice(optStr) {
+      if (!optStr) return 0;
+      const m = optStr.match(/\+\s*(\d+)\s*円?/);
+      return m ? parseInt(m[1], 10) : 0;
+    }
+
+    // =========================================================
+    // 客席：テンキー & プレビュー
+    // =========================================================
+    function inputDigit(d) {
+      if (currentCode.length >= 4) return;
+      currentCode += d;
+      selectedOption = null;
+      currentQty = 1;
+      document.getElementById('codeDisplay').textContent = currentCode;
+      renderPreview();
+    }
+
+    function backspaceCode() {
+      currentCode = currentCode.slice(0, -1);
+      selectedOption = null;
+      currentQty = 1;
+      document.getElementById('codeDisplay').textContent = currentCode || '---';
+      renderPreview();
+    }
+
+    function clearCode() {
+      currentCode = '';
+      selectedOption = null;
+      currentQty = 1;
+      document.getElementById('codeDisplay').textContent = '---';
+      renderPreview();
+    }
+
+    function renderPreview() {
+      const card = document.getElementById('previewCard');
+      if (!currentCode) {
+        card.innerHTML = `
+          <div class="flex flex-col items-center justify-center h-full text-center text-stone-400 py-3">
+            <p class="text-sm font-bold text-stone-300 mb-1">メニュー番号を入力してください</p>
+            <p class="text-xs leading-relaxed">例：101（特選和牛ロース）、119（タン先）<br>番号が分からない場合は「メニュー一覧」から選べます。</p>
+          </div>`;
+        setAddButtonState(false, 'カートに追加');
+        return;
+      }
+
+      const item = menuData.find(m => m.code === currentCode);
+      if (!item) {
+        card.innerHTML = `
+          <div class="flex flex-col items-center justify-center h-full text-center py-3 animate-fade-in">
+            <p class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-red-950 text-red-300 border border-red-800/60 mb-2">該当なし</p>
+            <p class="text-sm font-bold text-stone-200">番号「${currentCode}」は見つかりません</p>
+          </div>`;
+        setAddButtonState(false, 'カートに追加');
+        return;
+      }
+
+      const extraExc = getOptionExtraPrice(selectedOption);
+      const unitExc = item.priceExc + extraExc;
+      const unitInc = Math.round(unitExc * 1.1);
+      const totalInc = unitInc * currentQty;
+
+      card.innerHTML = `
+        <div class="animate-fade-in flex flex-col justify-between h-full">
+          <div>
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 mb-0.5">
+                  <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-stone-800 text-stone-300 border border-stone-700">${item.category}</span>
+                  ${item.soldOut ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-900/80 text-red-200 border border-red-700">品切れ</span>' : ''}
+                </div>
+                <h2 class="text-lg font-black text-[#f5f2ed] leading-snug">${item.name}</h2>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-lg font-black text-[#d4a359] leading-tight">¥${unitInc.toLocaleString()}</div>
+                <div class="text-[10px] text-stone-400">税抜 ¥${unitExc.toLocaleString()}</div>
+              </div>
+            </div>
+            ${item.note ? `<p class="mt-1 text-[11px] text-amber-300/90">※ ${item.note}</p>` : ''}
+            ${item.options.length > 0 ? `
+              <div class="mt-2.5">
+                <p class="text-[11px] font-bold text-stone-400 mb-1.5 flex items-center justify-between">
+                  <span>オプションを選択</span>
+                  ${!selectedOption ? '<span class="text-amber-400">※必須</span>' : ''}
+                </p>
+                <div class="flex flex-wrap gap-1.5" id="optionBtnGroup">
+                  ${item.options.map(opt => `
+                    <button type="button" data-opt="${opt}" class="opt-choice-btn px-3 py-1.5 rounded-lg text-xs font-bold border transition active:scale-95
+                      ${selectedOption === opt ? 'bg-[#c93b2b] border-[#e04635] text-white shadow' : 'bg-[#1a1613] border-stone-600 text-stone-200'}">
+                      ${opt}
+                    </button>`).join('')}
+                </div>
+              </div>` : ''}
+          </div>
+          <div class="mt-3 pt-2.5 border-t border-stone-700/70 flex items-center justify-between">
+            <span class="text-xs font-bold text-stone-300">数量</span>
+            <div class="flex items-center gap-2.5">
+              <button type="button" id="qtyMinusBtn" class="w-9 h-9 rounded-lg bg-stone-800 border border-stone-600 text-lg font-black text-stone-100 active:scale-95 flex items-center justify-center">−</button>
+              <span class="w-7 text-center text-lg font-black text-[#f5f2ed]">${currentQty}</span>
+              <button type="button" id="qtyPlusBtn" class="w-9 h-9 rounded-lg bg-stone-800 border border-stone-600 text-lg font-black text-stone-100 active:scale-95 flex items-center justify-center">＋</button>
+            </div>
+          </div>
+        </div>`;
+
+      card.querySelectorAll('.opt-choice-btn').forEach(b => {
+        b.addEventListener('click', () => { selectedOption = b.dataset.opt; renderPreview(); });
+      });
+      const minus = document.getElementById('qtyMinusBtn');
+      const plus = document.getElementById('qtyPlusBtn');
+      if (minus) minus.addEventListener('click', () => { currentQty = Math.max(1, currentQty - 1); renderPreview(); });
+      if (plus) plus.addEventListener('click', () => { currentQty = Math.min(20, currentQty + 1); renderPreview(); });
+
+      if (item.soldOut) setAddButtonState(false, '現在品切れ中です');
+      else if (item.options.length > 0 && !selectedOption) setAddButtonState(false, 'オプションを選択してください');
+      else setAddButtonState(true, `カートに追加（¥${totalInc.toLocaleString()}）`);
+    }
+
+    function setAddButtonState(enabled, label) {
+      const btn = document.getElementById('addToCartBtn');
+      btn.disabled = !enabled;
+      btn.textContent = label;
+      btn.className = enabled
+        ? 'w-full py-3 rounded-xl font-black text-base transition flex items-center justify-center gap-2 bg-[#c93b2b] hover:bg-[#e04635] active:scale-[0.98] text-white shadow-lg'
+        : 'w-full py-3 rounded-xl font-black text-base transition flex items-center justify-center gap-2 bg-stone-800 text-stone-500 border border-stone-700 cursor-not-allowed';
+    }
+
+    // =========================================================
+    // 客席：カート & Firestore送信
+    // =========================================================
+    function addToCart() {
+      const item = menuData.find(m => m.code === currentCode);
+      if (!item || item.soldOut || (item.options.length > 0 && !selectedOption)) return;
+      const extraExc = getOptionExtraPrice(selectedOption);
+      const unitExc = item.priceExc + extraExc;
+      const unitInc = Math.round(unitExc * 1.1);
+      const optLabel = selectedOption || '';
+
+      const existing = cart.find(c => c.menuNo === item.code && c.option === optLabel);
+      if (existing) existing.qty += currentQty;
+      else cart.push({ id: Date.now() + Math.random(), menuNo: item.code, name: item.name, option: optLabel, unitPrice: unitExc, unitInc, qty: currentQty });
+
+      showToast(`${item.name} ×${currentQty} を追加しました`);
+      clearCode();
+      updateCartUI();
+    }
+
+    function updateCartUI() {
+      const totalCount = cart.reduce((s, c) => s + c.qty, 0);
+      const totalExc = cart.reduce((s, c) => s + c.unitPrice * c.qty, 0);
+      const totalInc = cart.reduce((s, c) => s + c.unitInc * c.qty, 0);
+
+      const badge = document.getElementById('cartBadge');
+      const banner = document.getElementById('goToCartBanner');
+      if (totalCount > 0) {
+        badge.textContent = totalCount; badge.classList.remove('hidden');
+        document.getElementById('bannerCartCount').textContent = totalCount;
+        banner.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+        banner.classList.add('hidden');
+      }
+
+      document.getElementById('cartTotalExc').textContent = `¥${totalExc.toLocaleString()}`;
+      document.getElementById('cartTotalInc').textContent = `¥${totalInc.toLocaleString()}`;
+      const listEl = document.getElementById('cartList');
+      const emptyEl = document.getElementById('cartEmpty');
+
+      if (cart.length === 0) {
+        listEl.innerHTML = '';
+        emptyEl.classList.remove('hidden');
+        document.getElementById('cartFooter').classList.add('hidden');
+        return;
+      }
+      emptyEl.classList.add('hidden');
+      if (document.getElementById('tab-cart').classList.contains('flex')) {
+        document.getElementById('cartFooter').classList.remove('hidden');
+      }
+
+      listEl.innerHTML = cart.map(c => `
+        <div class="bg-[#241f1c] border border-stone-700/80 rounded-xl p-3 flex items-center justify-between gap-2">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-stone-800 text-[#d4a359]">${c.menuNo}</span>
+              ${c.option ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-950/70 text-red-200 border border-red-800/60">${c.option}</span>` : ''}
+            </div>
+            <p class="text-sm font-bold text-[#f5f2ed] truncate mt-0.5">${c.name}</p>
+            <p class="text-xs text-stone-400">税込 ¥${(c.unitInc * c.qty).toLocaleString()}</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button data-cid="${c.id}" data-delta="-1" class="cart-qty-btn w-8 h-8 rounded-lg bg-stone-800 border border-stone-600 text-base font-bold text-stone-200 active:scale-95">−</button>
+            <span class="w-5 text-center text-sm font-black">${c.qty}</span>
+            <button data-cid="${c.id}" data-delta="1" class="cart-qty-btn w-8 h-8 rounded-lg bg-stone-800 border border-stone-600 text-base font-bold text-stone-200 active:scale-95">＋</button>
+          </div>
+        </div>`).join('');
+
+      listEl.querySelectorAll('.cart-qty-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = Number(btn.dataset.cid);
+          const delta = Number(btn.dataset.delta);
+          const idx = cart.findIndex(x => x.id === id);
+          if (idx === -1) return;
+          cart[idx].qty += delta;
+          if (cart[idx].qty <= 0) cart.splice(idx, 1);
+          updateCartUI();
+        });
+      });
+    }
+
+    function openConfirmModal() {
+      if (cart.length === 0) return;
+      document.getElementById('confirmTable').textContent = tableId;
+      document.getElementById('confirmCount').textContent = `${cart.reduce((s, c) => s + c.qty, 0)}点`;
+      document.getElementById('confirmTotal').textContent = `¥${cart.reduce((s, c) => s + c.unitInc * c.qty, 0).toLocaleString()}`;
+      document.getElementById('confirmModal').classList.remove('hidden');
+    }
+    function closeConfirmModal() { document.getElementById('confirmModal').classList.add('hidden'); }
+
+    async function submitOrder() {
+      if (cart.length === 0) return;
+      const submitBtn = document.getElementById('submitOrderBtn');
+      submitBtn.disabled = true;
+      submitBtn.textContent = '送信中...';
+
+      const now = new Date();
+      const timeStr = now.toTimeString().slice(0, 5);
+      const nowMs = Date.now();
+
+      try {
+        if (!ordersColRef || !currentUser) throw new Error('DB未接続');
+        // 各商品をFirestoreドキュメントとして保存
+        for (const item of cart) {
+          await addDoc(ordersColRef, {
+            tableId,
+            menuNo: item.menuNo,
+            name: item.name,
+            option: item.option,
+            qty: item.qty,
+            unitPrice: item.unitPrice,
+            unitPriceInc: item.unitInc,
+            status: 'active',
+            createdAt: serverTimestamp(),
+            createdAtMs: nowMs,
+            timeStr
+          });
+        }
+        cart = [];
+        closeConfirmModal();
+        updateCartUI();
+        switchTab('history');
+        showToast('厨房へ注文を送信しました！');
+      } catch (err) {
+        console.error('注文送信エラー:', err);
+        showToast('送信に失敗しました。通信環境をご確認ください');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = '確定して送信';
+      }
+    }
+
+    // 客席：履歴・合計タブ（その卓の active / served のみ集計）
+    function renderCustomerHistory() {
+      const myOrders = allOrders.filter(o => o.tableId === tableId && (o.status === 'active' || o.status === 'served'));
+      const totalExc = myOrders.reduce((s, o) => s + (o.unitPrice || 0) * (o.qty || 1), 0);
+      const totalInc = myOrders.reduce((s, o) => s + (o.unitPriceInc || Math.round((o.unitPrice || 0) * 1.1)) * (o.qty || 1), 0);
+
+      document.getElementById('historyTotalExc').textContent = `¥${totalExc.toLocaleString()}`;
+      document.getElementById('historyTotalInc').textContent = `¥${totalInc.toLocaleString()}`;
+
+      const listEl = document.getElementById('historyList');
+      const emptyEl = document.getElementById('historyEmpty');
+      if (myOrders.length === 0) {
+        listEl.innerHTML = '';
+        emptyEl.classList.remove('hidden');
+        return;
+      }
+      emptyEl.classList.add('hidden');
+      listEl.innerHTML = [...myOrders].reverse().map(o => {
+        const subInc = (o.unitPriceInc || Math.round((o.unitPrice || 0) * 1.1)) * (o.qty || 1);
+        const isServed = o.status === 'served';
+        return `
+          <div class="bg-[#241f1c] border border-stone-700/80 rounded-xl p-3 flex items-center justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 mb-0.5">
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-stone-800 text-stone-400">${o.timeStr || '--:--'}</span>
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${isServed ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-amber-950 text-amber-300 border border-amber-800'}">
+                  ${isServed ? '提供済' : '調理中'}
+                </span>
+              </div>
+              <p class="text-sm font-bold text-stone-100 truncate">
+                <span class="text-[#d4a359] text-xs mr-1">${o.menuNo}</span>${o.name}
+                ${o.option ? `<span class="text-[11px] text-stone-400 ml-1">(${o.option})</span>` : ''}
+              </p>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="text-sm font-black text-stone-100">×${o.qty}</p>
+              <p class="text-[11px] text-stone-400">¥${subInc.toLocaleString()}</p>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    // =========================================================
+    // スタッフ（厨房・ホール）画面描画 & 操作
+    // =========================================================
+    function renderStaffView(highlightNew) {
+      const unserved = allOrders.filter(o => o.status === 'active');
+      document.getElementById('unservedBadge').textContent = unserved.length;
+
+      // 左カラム：未提供一覧
+      const unservedEl = document.getElementById('unservedOrderList');
+      if (unserved.length === 0) {
+        unservedEl.innerHTML = `<div class="py-12 text-center text-stone-500 text-sm font-bold">現在、未提供の注文はありません</div>`;
+      } else {
+        unservedEl.innerHTML = unserved.map(o => `
+          <div class="bg-[#241f1c] border border-stone-700 rounded-xl p-3 flex items-center justify-between gap-3 ${highlightNew ? 'animate-new-order' : ''}">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 mb-1">
+                <span class="px-2 py-0.5 rounded-md bg-[#c93b2b] text-white text-xs font-black">${o.tableId}</span>
+                <span class="text-[11px] text-stone-400 font-bold">${o.timeStr || '--:--'}</span>
+              </div>
+              <p class="text-sm font-black text-[#f5f2ed] leading-snug">
+                ${o.name} <span class="text-[#d4a359] text-base ml-1">×${o.qty}</span>
+              </p>
+              ${o.option ? `<p class="text-xs text-amber-300 font-bold mt-0.5">オプション: ${o.option}</p>` : ''}
+            </div>
+            <button data-oid="${o.id}" class="serve-btn shrink-0 px-3 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 active:scale-95 text-white text-xs font-black shadow transition">
+              提供済み
+            </button>
+          </div>`).join('');
+
+        unservedEl.querySelectorAll('.serve-btn').forEach(btn => {
+          btn.addEventListener('click', () => markAsServed(btn.dataset.oid));
+        });
+      }
+
+      // 右カラム：T-01〜T-12 座席カード
+      let activeTablesCount = 0;
+      document.getElementById('tablesGrid').innerHTML = TABLE_IDS.map(tid => {
+        const tOrders = allOrders.filter(o => o.tableId === tid && (o.status === 'active' || o.status === 'served'));
+        const tUnserved = tOrders.filter(o => o.status === 'active').length;
+        const tTotalInc = tOrders.reduce((s, o) => s + (o.unitPriceInc || Math.round((o.unitPrice || 0) * 1.1)) * (o.qty || 1), 0);
+        const isActive = tOrders.length > 0;
+        if (isActive) activeTablesCount++;
+
+        return `
+          <div class="rounded-2xl p-3.5 border flex flex-col justify-between gap-3 transition
+            ${isActive ? 'bg-[#241f1c] border-[#d4a359]/60 shadow-lg' : 'bg-[#171412] border-stone-800 opacity-75'}">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-base font-black ${isActive ? 'text-[#d4a359]' : 'text-stone-400'}">${tid}</span>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full
+                  ${isActive ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-stone-800 text-stone-500'}">
+                  ${isActive ? '利用中' : '空席'}
+                </span>
+              </div>
+              <div class="text-xl font-black ${isActive ? 'text-[#f5f2ed]' : 'text-stone-600'}">
+                ¥${tTotalInc.toLocaleString()}
+              </div>
+              <div class="text-[11px] mt-1 font-bold ${tUnserved > 0 ? 'text-red-400' : 'text-stone-500'}">
+                ${tUnserved > 0 ? `未提供: ${tUnserved}件` : (isActive ? 'すべて提供済' : '注文なし')}
+              </div>
+            </div>
+            <button data-tid="${tid}" data-total="${tTotalInc}" ${!isActive ? 'disabled' : ''}
+              class="reset-table-btn w-full py-2 rounded-xl text-xs font-black transition
+              ${isActive
+                ? 'bg-stone-800 hover:bg-emerald-700 text-stone-100 border border-stone-600 active:scale-95'
+                : 'bg-stone-900 text-stone-600 border border-stone-800 cursor-not-allowed'}">
+              会計完了・リセット
+            </button>
+          </div>`;
+      }).join('');
+
+      document.getElementById('staffActiveSummary').textContent = `利用中: ${activeTablesCount}卓 / 未提供: ${unserved.length}件`;
+
+      document.querySelectorAll('.reset-table-btn').forEach(btn => {
+        if (!btn.disabled) {
+          btn.addEventListener('click', () => {
+            pendingResetTable = btn.dataset.tid;
+            document.getElementById('resetModalTable').textContent = pendingResetTable;
+            document.getElementById('resetModalTotal').textContent = `¥${Number(btn.dataset.total).toLocaleString()}`;
+            document.getElementById('resetModal').classList.remove('hidden');
+          });
+        }
+      });
+    }
+
+    async function markAsServed(orderId) {
+      if (!db || !currentUser) return;
+      try {
+        const ref = doc(db, 'artifacts', appId, 'public', 'data', 'ajikura_orders', orderId);
+        await updateDoc(ref, { status: 'served' });
+        showToast('提供済みに更新しました');
+      } catch (err) {
+        console.error('更新エラー:', err);
+        showToast('更新に失敗しました');
+      }
+    }
+
+    function closeResetModal() {
+      pendingResetTable = null;
+      document.getElementById('resetModal').classList.add('hidden');
+    }
+
+    async function executeTableReset() {
+      if (!pendingResetTable || !db || !currentUser) return;
+      const tid = pendingResetTable;
+      const targetOrders = allOrders.filter(o => o.tableId === tid && (o.status === 'active' || o.status === 'served'));
+      const btn = document.getElementById('confirmResetBtn');
+      btn.disabled = true;
+      btn.textContent = '処理中...';
+
+      try {
+        await Promise.all(targetOrders.map(o => {
+          const ref = doc(db, 'artifacts', appId, 'public', 'data', 'ajikura_orders', o.id);
+          return updateDoc(ref, { status: 'paid' });
+        }));
+        closeResetModal();
+        showToast(`${tid} の会計を完了しリセットしました`);
+      } catch (err) {
+        console.error('会計リセットエラー:', err);
+        showToast('リセット処理に失敗しました');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '会計完了にする';
+      }
+    }
+
+    // =========================================================
+    // タブ切替・メニュー一覧モーダル・トースト
+    // =========================================================
+    function switchTab(tab) {
+      ['order', 'cart', 'history'].forEach(t => {
+        const sec = document.getElementById('tab-' + t);
+        const btn = document.querySelector(`.tab-btn[data-tab="${t}"]`);
+        if (t === tab) {
+          sec.classList.remove('hidden'); sec.classList.add('flex');
+          btn.className = 'tab-btn py-1.5 rounded-lg text-sm font-bold transition bg-[#c93b2b] text-white shadow flex items-center justify-center gap-1';
+        } else {
+          sec.classList.add('hidden'); sec.classList.remove('flex');
+          btn.className = 'tab-btn py-1.5 rounded-lg text-sm font-bold transition text-stone-400 hover:text-stone-200 relative flex items-center justify-center gap-1';
+        }
+      });
+      document.getElementById('orderFooter').classList.toggle('hidden', tab !== 'order');
+      document.getElementById('cartFooter').classList.toggle('hidden', tab !== 'cart' || cart.length === 0);
+      if (tab === 'history') renderCustomerHistory();
+    }
+
+    function openMenuModal() {
+      document.getElementById('menuModal').classList.remove('hidden');
+      renderMenuModal();
+    }
+    function closeMenuModal() { document.getElementById('menuModal').classList.add('hidden'); }
+
+    function renderMenuModal() {
+      const cats = ['すべて', ...new Set(menuData.map(m => m.category))];
+      const bar = document.getElementById('categoryFilterBar');
+      bar.innerHTML = cats.map(cat => `
+        <button data-cat="${cat}" class="cat-pill shrink-0 px-3 py-1 rounded-full text-xs font-bold border transition
+          ${selectedModalCategory === cat ? 'bg-[#d4a359] text-stone-950 border-[#d4a359]' : 'bg-stone-800 text-stone-300 border-stone-700'}">
+          ${cat}
+        </button>`).join('');
+      bar.querySelectorAll('.cat-pill').forEach(b => {
+        b.addEventListener('click', () => { selectedModalCategory = b.dataset.cat; renderMenuModal(); });
+      });
+
+      const filtered = selectedModalCategory === 'すべて' ? menuData : menuData.filter(m => m.category === selectedModalCategory);
+      const list = document.getElementById('menuModalList');
+      list.innerHTML = filtered.map(m => `
+        <button data-code="${m.code}" class="pick-menu-btn w-full text-left bg-[#241f1c] hover:bg-[#2f2824] border border-stone-700/80 rounded-xl p-3 flex items-center justify-between gap-2 transition active:scale-[0.99] ${m.soldOut ? 'opacity-50' : ''}">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="shrink-0 w-10 text-center py-1 rounded-lg bg-[#171412] border border-stone-700 text-xs font-black text-[#d4a359]">${m.code}</span>
+            <div class="min-w-0">
+              <p class="text-sm font-bold text-[#f5f2ed] truncate">${m.name}</p>
+              <span class="text-[10px] text-stone-400">${m.category}</span>
+            </div>
+          </div>
+          <div class="text-right shrink-0">
+            <p class="text-sm font-black text-stone-100">¥${m.priceInc.toLocaleString()}</p>
+            <p class="text-[10px] text-stone-400">税抜¥${m.priceExc.toLocaleString()}</p>
+          </div>
+        </button>`).join('');
+      list.querySelectorAll('.pick-menu-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          currentCode = b.dataset.code;
+          selectedOption = null;
+          currentQty = 1;
+          document.getElementById('codeDisplay').textContent = currentCode;
+          renderPreview();
+          closeMenuModal();
+          switchTab('order');
+        });
+      });
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+    }
+
+    init();
+  </script>
+</body>
+</html>
